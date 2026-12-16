@@ -25,6 +25,7 @@ import {
 import { mutateInBatches } from "../../lib/batchedQuery";
 import { verifiedCellKeys } from "./tabular.cellReviews";
 import { queryTabularCell } from "./tabular.extract";
+import { withWarnings } from "./tabular.confidence";
 import { finalizeCell } from "./tabular.extractRow";
 import { awaitCellTerminal } from "./tabular.generateStream";
 import { loadReviewRow, loadRowDocumentText } from "./tabular.rows";
@@ -424,7 +425,7 @@ export async function regenerateTabularCell(
         }
 
         const markdown = await loadRowDocumentText(db, row);
-        const result = await queryTabularCell(
+        const answer = await queryTabularCell(
             tabular_model,
             row.label,
             markdown,
@@ -439,7 +440,7 @@ export async function regenerateTabularCell(
             api_keys,
         );
 
-        if (!result) {
+        if (!answer) {
             // queryTabularCell reported the provider failure itself; this is
             // the same failure, so it only becomes the 500.
             await db
@@ -451,6 +452,7 @@ export async function regenerateTabularCell(
                 .eq("generation_id", generationId);
             return GENERATION_FAILED;
         }
+        const result = withWarnings(answer, markdown);
 
         const { error: completedError } = await db
             .from("tabular_cells")

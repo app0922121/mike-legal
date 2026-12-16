@@ -25,6 +25,7 @@ import {
     Pencil,
     Trash2,
     WandSparkles,
+    FlaskConical,
 } from "lucide-react";
 
 import {
@@ -91,6 +92,10 @@ import { missingById } from "@/app/lib/idCollections";
 import { TRSidePanel } from "./TRSidePanel";
 import { TRTable } from "./TRTable";
 import { TRReviewProgress } from "./TRReviewProgress";
+import { TRRunCoverageBanner } from "./TRRunCoverageBanner";
+import { pickSampleRowIds, runCoverage, sampleRunAvailable } from "./sampleRun";
+import { TRNewFilesBanner } from "./TRNewFilesBanner";
+import { newRowsRunScope, projectFilesNotInReview, rowsForDocuments } from "./newFiles";
 import { TRCellReviewSection } from "./TRCellReviewSection";
 import { useCellReviews } from "./useCellReviews";
 import { cellReviewKey, reviewProgress, type CellReviewFilter } from "./cellReview";
@@ -173,6 +178,7 @@ export function TRView({ reviewId, projectId }: Props) {
     const [savingColumnsConfig, setSavingColumnsConfig] = useState(false);
     const [addColOpen, setAddColOpen] = useState(false);
     const [addDocsOpen, setAddDocsOpen] = useState(false);
+    const [addingNewFiles, setAddingNewFiles] = useState(false);
     const [detailsOpen, setDetailsOpen] = useState(false);
     const [availableProjects, setAvailableProjects] = useState<Project[]>([]);
     const [accessModalOpen, setAccessModalOpen] = useState(false);
@@ -469,6 +475,16 @@ export function TRView({ reviewId, projectId }: Props) {
         () => reviewProgress(cells, columns, cellReviews.reviews),
         [cells, columns, cellReviews.reviews],
     );
+    const currentReview = review;
+    const currentRows = rows;
+    const newProjectFiles = useMemo(
+        () => projectFilesNotInReview(project?.documents, documents, rows),
+        [project?.documents, documents, rows],
+    );
+    const coverage = useMemo(
+        () => runCoverage(rows, cells, columns),
+        [rows, cells, columns],
+    );
     const isCellVerified = (rowId: string, columnIndex: number) =>
         cellReviews.reviews.get(cellReviewKey(rowId, columnIndex))?.state === "verified";
 
@@ -583,9 +599,9 @@ export function TRView({ reviewId, projectId }: Props) {
     async function handleAddDocuments(newDocs: Document[]) {
         // Changing the review's document set is a structure edit server-side
         // (PATCH document_ids 403s below member) — same gate as columns.
-        if (!requireStructure("edit the document set")) return;
+        if (!requireStructure("edit the document set")) return null;
         const toAdd = missingById(documents, newDocs);
-        if (!toAdd.length) return;
+        if (!toAdd.length) return null;
         const allIds = [
             ...documents.map((d) => d.id),
             ...toAdd.map((d) => d.id),
@@ -600,6 +616,25 @@ export function TRView({ reviewId, projectId }: Props) {
         setDocuments(detail.documents);
         setRows(detail.rows);
         setCells(detail.cells);
+        return detail;
+    }
+
+    async function handleAddNewProjectFiles() {
+        const ids = newProjectFiles.map((d) => d.id);
+        setAddingNewFiles(true);
+        try {
+            const detail = await handleAddDocuments(newProjectFiles);
+            if (!detail) return;
+            const rowIds = rowsForDocuments(detail.rows, ids);
+            await handleGenerate(rowIds ? newRowsRunScope(rowIds) : undefined, {
+                review: detail.review,
+                rows: detail.rows,
+            });
+        } catch (error) {
+            notifyError(error, { action: "add the new project files" });
+        } finally {
+            setAddingNewFiles(false);
+        }
     }
 
     function hasFilePayload(dt: DataTransfer): boolean {
@@ -947,7 +982,13 @@ export function TRView({ reviewId, projectId }: Props) {
         }
     }
 
-    async function handleGenerate() {
+    async function handleGenerate(
+        sampleRowIds?: string[],
+        /** The review as just saved, when this render has not caught up yet. */
+        latest?: { review: TabularReview; rows: TabularReviewRow[] },
+    ) {
+        const review = latest?.review ?? currentReview;
+        const rows = latest?.rows ?? currentRows;
         // The ref, not the `generating` state: a "Retry" pressed after the
         // run failed runs a closure created while the run was still in
         // flight, and the captured `true` made that retry a silent no-op.
@@ -995,6 +1036,7 @@ export function TRView({ reviewId, projectId }: Props) {
                 reviewId,
                 review.updated_at,
                 generationAbort.signal,
+                sampleRowIds,
             );
             if (!response.ok) {
                 const payload = await response.json().catch(() => null);
@@ -1056,9 +1098,15 @@ export function TRView({ reviewId, projectId }: Props) {
             announceGenerationStart();
 
             // Optimistically set empty/pending/error cells to generating (skip done cells)
+            const runRows = sampleRowIds
+                ? rows.filter((row) => sampleRowIds.includes(row.id))
+                : rows;
             setCells((prev) => {
                 const indexed = indexReviewCells(prev);
-                return rows.flatMap((row) =>
+                const untouched = sampleRowIds
+                    ? prev.filter((cell) => !sampleRowIds.includes(cell.row_id))
+                    : [];
+                return untouched.concat(runRows.flatMap((row) =>
                     columns.map((col) => {
                         const existing = indexed.get(row.id)?.get(col.index);
                         if (existing?.status === "done" && existing?.content) {
@@ -1081,7 +1129,7 @@ export function TRView({ reviewId, projectId }: Props) {
                                   created_at: new Date().toISOString(),
                               };
                     }),
-                );
+                ));
             });
 
             try {
@@ -1949,8 +1997,32 @@ export function TRView({ reviewId, projectId }: Props) {
                                             }
                                             onNoModelsClick={setNoModelsWarning}
                                         />
+                                        {sampleRunAvailable(rows.length) && !generating && (
+                                            <TabPillButtonUI
+                                                onClick={() =>
+                                                    void handleGenerate(
+                                                        pickSampleRowIds(rows, coverage, selectedRowIds),
+                                                    )
+                                                }
+                                                disabled={
+                                                    loading ||
+                                                    stoppingGeneration ||
+                                                    columns.length === 0 ||
+                                                    savingColumnsConfig
+                                                }
+                                                title={
+                                                    selectedRowIds.length > 0
+                                                        ? "Run the selected rows only"
+                                                        : "Run a few rows first and check the answers"
+                                                }
+                                                className="shrink-0 whitespace-nowrap"
+                                            >
+                                                <FlaskConical aria-hidden="true" className="h-3.5 w-3.5" />
+                                                Sample
+                                            </TabPillButtonUI>
+                                        )}
                                         <TabPillButtonUI
-                                            onClick={generating ? handleStopGeneration : handleGenerate}
+                                            onClick={generating ? handleStopGeneration : () => void handleGenerate()}
                                             disabled={
                                                 loading ||
                                                 stoppingGeneration ||
@@ -2049,6 +2121,20 @@ export function TRView({ reviewId, projectId }: Props) {
                                 </div>
                             }
                         />
+                        {!loading && !generating && canEditContent && (
+                            <TRNewFilesBanner
+                                files={newProjectFiles}
+                                onAddAndRun={() => void handleAddNewProjectFiles()}
+                                busy={addingNewFiles || savingColumnsConfig}
+                            />
+                        )}
+                        {!loading && !generating && canEditContent && (
+                            <TRRunCoverageBanner
+                                coverage={coverage}
+                                onRunRemaining={() => void handleGenerate()}
+                                disabled={stoppingGeneration || savingColumnsConfig}
+                            />
+                        )}
                         <div
                             className="relative flex flex-1 overflow-hidden"
                             onDragOver={(e) => {
@@ -2211,6 +2297,7 @@ export function TRView({ reviewId, projectId }: Props) {
                                     rowId={expandedRow.id}
                                     column={expandedCol}
                                     modelAnswer={expandedCell.content?.summary ?? ""}
+                                    warnings={expandedCell.content?.warnings}
                                     review={cellReviews.reviews.get(
                                         cellReviewKey(expandedRow.id, expandedCell.column_index),
                                     )}

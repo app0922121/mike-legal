@@ -18,6 +18,19 @@ import { type CellResult, type Column } from "./tabular.shared";
 // LLM extraction helpers
 // ---------------------------------------------------------------------------
 
+const CONFIDENCE_LEVELS = ["high", "medium", "low"] as const;
+
+/** The model's optional confidence fields; absent or malformed means none. */
+export function parseConfidence(parsed: {
+    confidence?: unknown;
+    confidence_reason?: unknown;
+}): Pick<CellResult, "confidence" | "confidence_reason"> {
+    const level = CONFIDENCE_LEVELS.find((l) => l === parsed.confidence);
+    if (!level) return {};
+    const reason = typeof parsed.confidence_reason === "string" ? parsed.confidence_reason.trim() : "";
+    return reason ? { confidence: level, confidence_reason: reason } : { confidence: level };
+}
+
 export async function queryTabularCell(
     model: string,
     filename: string,
@@ -32,7 +45,10 @@ export async function queryTabularCell(
     const fullPrompt = `${columnPrompt}${suffix} If not found, state "Not Found". Leave all reasoning and explanation in the "reasoning" field only.`;
 
     const EXTRACTION_SYSTEM = `You are a legal document analyst. Return ONLY valid JSON:
-{"summary": string, "flag": "green"|"grey"|"yellow"|"red", "reasoning": string}
+{"summary": string, "flag": "green"|"grey"|"yellow"|"red", "reasoning": string, "confidence": "high"|"medium"|"low", "confidence_reason": string}
+
+The "confidence" field: how sure you are that "summary" is right and complete. Use "low" only when the document itself makes the answer doubtful: provisions that contradict each other, an answer that depends on an attachment, schedule or other document that is not provided, text that is garbled or unreadable, or an answer you had to infer rather than read. Otherwise "high" or "medium".
+The "confidence_reason" field: one short sentence naming the specific problem when confidence is "low" or "medium"; empty string when "high".
 
 The "summary" and "reasoning" field values may use markdown formatting (bullets, bold, italics, etc.) — the values are still plain JSON strings (escape newlines as \\n), but the text inside will be rendered as markdown in the UI.
 
@@ -75,6 +91,8 @@ The "summary" field must contain only the extracted value with inline citations 
             value?: unknown;
             flag?: unknown;
             reasoning?: unknown;
+            confidence?: unknown;
+            confidence_reason?: unknown;
         };
         return {
             summary:
@@ -86,6 +104,7 @@ The "summary" field must contain only the extracted value with inline citations 
                 ? (parsed.flag as "green")
                 : "grey",
             reasoning: String(parsed.reasoning ?? ""),
+            ...parseConfidence(parsed),
         };
     } catch {
         return raw.trim()
@@ -153,12 +172,14 @@ export async function queryTabularAllColumns(
 For each column, output exactly one minified JSON object on its own line (no line breaks inside the JSON), then a newline. Process columns in order and output each result as soon as you finish it.
 
 Line format:
-{"column_index": <N>, "summary": <string>, "flag": <"green"|"grey"|"yellow"|"red">, "reasoning": <string>}
+{"column_index": <N>, "summary": <string>, "flag": <"green"|"grey"|"yellow"|"red">, "reasoning": <string>, "confidence": <"high"|"medium"|"low">, "confidence_reason": <string>}
 
 Rules:
 - "summary": the extracted value with inline citations [[document:SOURCE_DOCUMENT_ID||page:N||quote:verbatim excerpt ≤25 words]] after every factual claim, using the exact source document ID shown before the supporting document. For spreadsheets, use [[document:SOURCE_DOCUMENT_ID||sheet:SHEET_NAME||cell:A1||quote:exact cell text]]. No explanation or reasoning here. Quotes must be narrowly scoped to the specific claim — extract only the exact supporting words, not the full surrounding sentence. Do not reuse one long quote across multiple statements; give each claim its own short, precise quote.
 - "flag": green = standard/favorable, yellow = needs attention, red = problematic/unfavorable, grey = neutral/not found
 - "reasoning": brief explanation of the extraction
+- "confidence": how sure you are that "summary" is right and complete. Use "low" only when the document itself makes the answer doubtful: provisions that contradict each other, an answer that depends on an attachment, schedule or other document that is not provided, text that is garbled or unreadable, or an answer you had to infer rather than read. Otherwise "high" or "medium".
+- "confidence_reason": one short sentence naming the specific problem when confidence is "low" or "medium"; empty string when "high".
 - The "summary" and "reasoning" string VALUES may use markdown (bullets, bold, italics, etc.) — escape newlines as \\n inside the JSON string. This markdown is rendered in the UI.
 - Output ONLY the JSON lines themselves. Do NOT wrap the response in markdown code fences (e.g. \`\`\`json), and do not add any preamble or summary.`;
 
@@ -177,6 +198,8 @@ Rules:
                 summary?: unknown;
                 flag?: unknown;
                 reasoning?: unknown;
+                confidence?: unknown;
+                confidence_reason?: unknown;
             };
             if (typeof parsed.column_index !== "number") return;
             const col = columns.find((c) => c.index === parsed.column_index);
@@ -189,6 +212,7 @@ Rules:
                     ? (parsed.flag as CellResult["flag"])
                     : "grey",
                 reasoning: String(parsed.reasoning ?? ""),
+                ...parseConfidence(parsed),
             });
         } catch {
             // malformed line — skip

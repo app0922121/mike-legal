@@ -714,6 +714,11 @@ export interface TabularReview {
   document_count?: number;
 }
 
+export interface CellWarning {
+  kind: "low_confidence" | "quote_not_found";
+  detail: string;
+}
+
 export interface TabularCell {
   id: string;
   review_id: string;
@@ -724,6 +729,9 @@ export interface TabularCell {
     summary: string;
     flag?: "green" | "grey" | "yellow" | "red";
     reasoning?: string;
+    confidence?: "high" | "medium" | "low";
+    confidence_reason?: string;
+    warnings?: CellWarning[];
   } | null;
   status: "pending" | "generating" | "done" | "error";
   created_at: string;

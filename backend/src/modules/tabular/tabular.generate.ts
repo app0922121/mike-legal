@@ -160,7 +160,13 @@ export type TabularGenerateWork = {
 /** Load the post-lease work snapshot, distinguishing lookup errors from access denials. */
 export async function loadTabularGenerateWork(
     db: Db,
-    args: { reviewId: string; userId: string; userEmail: string | undefined },
+    args: {
+        reviewId: string;
+        userId: string;
+        userEmail: string | undefined;
+        /** Sample run: only these rows. Omitted means every row. */
+        rowIds?: readonly string[];
+    },
 ): Promise<
     | { ok: true; data: TabularGenerateWork }
     | { ok: false; kind: "cells_error"; error: unknown }
@@ -168,7 +174,7 @@ export async function loadTabularGenerateWork(
 > {
     const { reviewId, userId, userEmail } = args;
 
-    let rows = await loadReviewRows(db, reviewId);
+    let rows = restrictToRows(await loadReviewRows(db, reviewId), args.rowIds);
 
     let cells: Record<string, unknown>[];
     try {
@@ -189,6 +195,41 @@ export async function loadTabularGenerateWork(
     }
 
     return { ok: true, data: { rows, cellMap } };
+}
+
+/** Keep only the requested rows; no list means the whole review. */
+export function restrictToRows<T extends { id: string }>(
+    rows: T[],
+    rowIds: readonly string[] | undefined,
+): T[] {
+    if (!rowIds) return rows;
+    const wanted = new Set(rowIds);
+    return rows.filter((row) => wanted.has(row.id));
+}
+
+/** Maximum rows a sample run may name. */
+export const MAX_SAMPLE_ROWS = 50;
+
+/**
+ * Validate the optional `row_ids` of a generate request: absent, or a
+ * non-empty list of at most MAX_SAMPLE_ROWS strings.
+ */
+export function parseSampleRowIds(
+    value: unknown,
+): { ok: true; rowIds: string[] | undefined } | { ok: false; detail: string } {
+    if (value === undefined || value === null) return { ok: true, rowIds: undefined };
+    if (
+        !Array.isArray(value) ||
+        value.length === 0 ||
+        value.length > MAX_SAMPLE_ROWS ||
+        !value.every((id) => typeof id === "string" && id.length > 0)
+    ) {
+        return {
+            ok: false,
+            detail: `row_ids must be 1-${MAX_SAMPLE_ROWS} row ids`,
+        };
+    }
+    return { ok: true, rowIds: [...new Set(value as string[])] };
 }
 
 // ---------------------------------------------------------------------------

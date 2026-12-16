@@ -32,6 +32,7 @@ import { ExtractionBusyError, ExtractionLimitError } from "../../lib/extraction/
 import { type UsageContext, type UserApiKeys } from "../../lib/llm";
 import { queryTabularAllColumns } from "./tabular.extract";
 import { loadRowDocumentText, type ReviewRow } from "./tabular.rows";
+import { withWarnings } from "./tabular.confidence";
 import { type CellResult, type Column, type Db } from "./tabular.shared";
 import { log, tpl } from "../../lib/log";
 
@@ -228,7 +229,8 @@ export async function extractRowColumns(args: {
             row.label,
             markdown,
             processed,
-            async (columnIndex, result) => {
+            async (columnIndex, answer) => {
+                const result = withWarnings(answer, markdown);
                 const query = db
                     .from("tabular_cells")
                     .update({

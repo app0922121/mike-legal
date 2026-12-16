@@ -18,6 +18,7 @@ import { extractDocumentMarkdown } from "./tabular.extract";
 import { AppError } from "../../lib/appError";
 import { reportError } from "../../lib/observability/sentry";
 import { type Db } from "./tabular.shared";
+import { normalizeCjkGlyphs } from "../../lib/cjkText";
 
 export type ReviewRow = {
     id: string;
@@ -255,7 +256,7 @@ export async function loadRowDocumentText(
             }
         }
         sections.push(
-            `## Source document: ${doc.filename}\nSource document ID: ${doc.id}\n\n${markdown}`,
+            `## Source document: ${doc.filename}\nSource document ID: ${doc.id}\n\n${normalizeCjkGlyphs(markdown)}`,
         );
     }
     return sections.join("\n\n---\n\n");

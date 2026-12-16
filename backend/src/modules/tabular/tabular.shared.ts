@@ -305,6 +305,11 @@ export type CellResult = {
     summary: string;
     flag: "green" | "grey" | "yellow" | "red";
     reasoning: string;
+    /** The model's own confidence in the answer. */
+    confidence?: "high" | "medium" | "low";
+    confidence_reason?: string;
+    /** Set by tabular.confidence when something looks off. */
+    warnings?: { kind: "low_confidence" | "quote_not_found"; detail: string }[];
 };
 export type Column = {
     index: number;

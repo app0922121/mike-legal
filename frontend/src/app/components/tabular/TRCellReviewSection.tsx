@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Check, Flag, Loader2, MessageSquare, Pencil, Undo2 } from "lucide-react";
-import type { CellReview, CellReviewAction, CellReviewEvent, ColumnConfig } from "../shared/types";
+import type { CellReview, CellReviewAction, CellReviewEvent, CellWarning, ColumnConfig } from "../shared/types";
+import { CellWarningList } from "./cellWarnings";
 import { getCellReviewEvents } from "@/app/lib/mikeApi";
 import { notifyError } from "@/app/lib/userFacingError";
 import { isReviewStale } from "./cellReview";
@@ -14,6 +15,8 @@ interface Props {
     /** The model's answer, used to prefill an edit. */
     modelAnswer: string;
     review?: CellReview;
+    /** Automatic checks on the model's answer (low confidence, missing quotes). */
+    warnings?: CellWarning[];
     /** Absent for a viewer without edit rights: history only. */
     onApply?: (action: CellReviewAction, extra?: { note?: string; content?: string }) => Promise<boolean>;
 }
@@ -39,7 +42,7 @@ function stateText(review: CellReview | undefined, stale: boolean): { text: stri
 }
 
 /** Verify / flag / edit / comment for one cell, plus its review history. */
-export function TRCellReviewSection({ reviewId, rowId, column, modelAnswer, review, onApply }: Props) {
+export function TRCellReviewSection({ reviewId, rowId, column, modelAnswer, review, warnings, onApply }: Props) {
     const [events, setEvents] = useState<CellReviewEvent[]>([]);
     const [busy, setBusy] = useState(false);
     const [mode, setMode] = useState<"idle" | "flag" | "edit">("idle");
@@ -96,6 +99,7 @@ export function TRCellReviewSection({ reviewId, rowId, column, modelAnswer, revi
                 <div className="text-xs font-medium text-gray-900">Review</div>
                 <div className={`text-xs ${status.className}`}>{status.text}</div>
             </div>
+            {!review?.manual_content && <CellWarningList warnings={warnings} />}
             {review?.manual_content && (
                 <div className="mb-2 rounded-md bg-emerald-50/70 p-2">
                     <div className="mb-0.5 text-[10px] font-medium uppercase tracking-wide text-emerald-800">

@@ -20,7 +20,7 @@ vi.mock("../tabular.shared", async (importOriginal) => ({
     validateSelectedModel,
 }));
 
-import { loadTabularGenerateWork, prepareTabularRunView } from "../tabular.generate";
+import { loadTabularGenerateWork, parseSampleRowIds, prepareTabularRunView, restrictToRows } from "../tabular.generate";
 import { makeFakeDb } from "./fakeDb";
 
 const ARGS = { reviewId: "rev-1", userId: "user-1", userEmail: "me@example.com" };
@@ -65,5 +65,30 @@ describe("tabular generation work access failures", () => {
         await expect(loadTabularGenerateWork(db, ARGS)).resolves.toEqual({
             ok: false, kind: "cells_error", error,
         });
+    });
+});
+
+describe("sample runs", () => {
+    const ROW_2 = { ...ROW, id: "row-2", document_id: "doc-2", source_document_ids: ["doc-2"], sort_index: 1 };
+
+    it("loads only the requested rows", async () => {
+        loadReviewRows.mockResolvedValueOnce([ROW, ROW_2]);
+        filterAccessibleDocumentIds.mockResolvedValueOnce(["doc-2"]);
+        const { db } = makeFakeDb({ tables: { tabular_cells: { data: [], error: null } } });
+        const result = await loadTabularGenerateWork(db, { ...ARGS, rowIds: ["row-2"] });
+        expect(result.ok && result.data.rows.map(row => row.id)).toEqual(["row-2"]);
+    });
+
+    it("validates row_ids", () => {
+        expect(parseSampleRowIds(undefined)).toEqual({ ok: true, rowIds: undefined });
+        expect(parseSampleRowIds(["a", "a", "b"])).toEqual({ ok: true, rowIds: ["a", "b"] });
+        expect(parseSampleRowIds([]).ok).toBe(false);
+        expect(parseSampleRowIds("a").ok).toBe(false);
+        expect(parseSampleRowIds([1]).ok).toBe(false);
+        expect(parseSampleRowIds(Array.from({ length: 51 }, (_, i) => `r${i}`)).ok).toBe(false);
+    });
+
+    it("keeps every row when no list is given", () => {
+        expect(restrictToRows([ROW, ROW_2], undefined)).toEqual([ROW, ROW_2]);
     });
 });

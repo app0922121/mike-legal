@@ -56,6 +56,7 @@ import {
 import {
     claimTabularGeneration,
     loadTabularGenerateWork,
+    parseSampleRowIds,
     preparedGenerateFailure,
     ensureReviewGenerateStopAccess,
     prepareTabularGenerate,
@@ -531,6 +532,8 @@ tabularRouter.post("/:reviewId/generate", requireAuth, asyncRoute(async (req, re
             detail: "expected_updated_at must be a valid timestamp",
         });
     }
+    const sample = parseSampleRowIds(req.body?.row_ids);
+    if (!sample.ok) return void res.status(400).json({ detail: sample.detail });
     if (requestAbort.signal.aborted || res.destroyed) return;
 
     const claim = await claimTabularGeneration(db, {
@@ -618,6 +621,7 @@ tabularRouter.post("/:reviewId/generate", requireAuth, asyncRoute(async (req, re
             reviewId,
             userId,
             userEmail,
+            rowIds: sample.rowIds,
         });
         if (!work.ok) {
             sendInternalError(res, work.error);

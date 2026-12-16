@@ -12,6 +12,7 @@ export const STANDARD_FONT_DATA_URL = (() => {
 import { AppError } from "./appError";
 import { docxToPdf } from "./convert";
 import { orderTextItemLines } from "./pdfTextOrder";
+import { normalizeCjkGlyphs } from "./cjkText";
 
 type PdfTextItem = {
   str?: string;
@@ -310,7 +311,7 @@ async function readPdfPages(buf: ArrayBuffer): Promise<PdfReadResult> {
         ...textContent.items,
         ...positionedFields,
       ]);
-      let pageText = `[Page ${i}]\n${layout}`;
+      let pageText = `[Page ${i}]\n${normalizeCjkGlyphs(layout)}`;
       const unpositionedFields = fields.filter((field) => !field.rect);
       if (unpositionedFields.length) {
         pageText += `\n[Page ${i} form fields]\n${unpositionedFields

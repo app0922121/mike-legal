@@ -1,4 +1,5 @@
 import { normalizePdfQuoteText } from "./pdfQuoteSearch";
+import { strippedToOriginal } from "./quoteText";
 let pdfjsLib: typeof import("pdfjs-dist") | null = null;
 
 export async function getPdfJs() {
@@ -17,7 +18,7 @@ export const STANDARD_FONT_DATA_URL =
 const HIGHLIGHT_CLASS = "pdf-text-highlight";
 const ORIGINAL_TEXT_ATTR = "data-original-text";
 
-// Strip everything except alphanumerics (a-z A-Z 0-9) for robust matching
+// Strip everything except letters and digits (any script) for robust matching
 function onlyLetters(s: string): string {
     return normalizePdfQuoteText(s);
 }
@@ -32,14 +33,7 @@ function escapeHtml(str: string): string {
 // Given a position in the stripped (letters-only) version of `original`,
 // return the corresponding index in `original`.
 function strippedPosToOriginal(original: string, strippedPos: number): number {
-    let count = 0;
-    for (let i = 0; i < original.length; i++) {
-        if (/[a-zA-Z0-9]/.test(original[i])) {
-            if (count === strippedPos) return i;
-            count++;
-        }
-    }
-    return original.length;
+    return strippedToOriginal(original, strippedPos);
 }
 
 const highlightedDivs = new WeakMap<HTMLElement[], Set<HTMLElement>>();

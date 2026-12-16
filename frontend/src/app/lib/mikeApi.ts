@@ -3569,11 +3569,15 @@ export async function streamTabularGeneration(
     reviewId: string,
     expectedUpdatedAt: string,
     signal?: AbortSignal,
+    rowIds?: string[],
 ): Promise<Response> {
     return apiFetch(`${API_BASE}/tabular-review/${reviewId}/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ expected_updated_at: expectedUpdatedAt }),
+        body: JSON.stringify({
+            expected_updated_at: expectedUpdatedAt,
+            ...(rowIds ? { row_ids: rowIds } : {}),
+        }),
         signal,
     }, "tabular.run");
 }

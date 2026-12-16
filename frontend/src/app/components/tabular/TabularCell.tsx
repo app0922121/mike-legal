@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { AlertCircle, Check, Expand, Flag, MessageSquare } from "lucide-react";
+import { CellWarningList, CellWarningMark } from "./cellWarnings";
 import type { CellReview, CellReviewAction, ColumnConfig, TabularCell as TCell } from "../shared/types";
 import { preprocessCitations, type ParsedCitation } from "./citation-utils";
 import { getPillClass } from "./pillUtils";
@@ -311,6 +312,8 @@ export function TabularCell({
     }
 
     const { processed, citations, pills } = preprocessCellMarkdown(summary);
+    // A reviewer's own answer, or one they verified, has been checked by a person.
+    const showWarnings = !manual && review?.state !== "verified";
 
     const firstLine = processed.split("\n").find((l) => l.trim()) ?? processed;
     const collapsedDisplay = firstLine.replace(/^[-*•]\s+/, "");
@@ -356,6 +359,7 @@ export function TabularCell({
                     />
                 )}
                 <ReviewQuickActions review={review} stale={stale} onReview={onReview} />
+                {showWarnings && <CellWarningMark warnings={cell.content?.warnings} />}
                 <div className="line-clamp-1 w-full min-w-0 pr-10">
                     {manual && <span className="mr-1 text-[10px] font-medium text-gray-500">Edited</span>}
                     <CellMarkdown
@@ -380,6 +384,7 @@ export function TabularCell({
                                 title={cell.content.flag}
                             />
                         )}
+                        {showWarnings && <CellWarningList warnings={cell.content?.warnings} />}
                         {manual && (
                             <div className="mb-1 text-[10px] font-medium text-gray-500">
                                 Edited by a reviewer

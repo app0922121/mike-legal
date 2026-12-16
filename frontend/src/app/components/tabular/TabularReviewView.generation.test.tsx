@@ -260,7 +260,7 @@ describe("TabularReviewView server-owned generation", () => {
         vi.mocked(streamTabularGeneration).mockResolvedValueOnce(rerun.response);
         fireEvent.click(screen.getByTitle("Run review"));
         await waitFor(() => expect(streamTabularGeneration).toHaveBeenLastCalledWith(
-            "r1", "2026-10-16T01:00:00Z", expect.any(AbortSignal),
+            "r1", "2026-10-16T01:00:00Z", expect.any(AbortSignal), undefined,
         ));
         rerun.done();
         await screen.findByTitle("Run review");
