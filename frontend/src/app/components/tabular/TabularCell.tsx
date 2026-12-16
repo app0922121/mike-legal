@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { AlertCircle, Expand } from "lucide-react";
-import type { ColumnConfig, TabularCell as TCell } from "../shared/types";
+import { AlertCircle, Check, Expand, Flag, MessageSquare } from "lucide-react";
+import type { CellReview, CellReviewAction, ColumnConfig, TabularCell as TCell } from "../shared/types";
 import { preprocessCitations, type ParsedCitation } from "./citation-utils";
 import { getPillClass } from "./pillUtils";
 import { SkeletonLine } from "../shared/TablePrimitive";
@@ -16,6 +16,14 @@ interface Props {
     column?: ColumnConfig;
     closeSignal?: number;
     onExpand: () => void;
+    /** The human review of this cell, if any. */
+    review?: CellReview;
+    /** Verified against a column question that has since changed. */
+    stale?: boolean;
+    /** Faded because the active review filter does not match it. */
+    dimmed?: boolean;
+    /** Present when the viewer may review; renders the hover actions. */
+    onReview?: (action: Extract<CellReviewAction, "verify" | "unverify" | "flag">) => void;
     onCitationClick?: (
         page: number | undefined,
         quote: string,
@@ -180,11 +188,83 @@ function formatCitationLocation(citation: ParsedCitation): string {
     return `Page ${citation.page ?? 1}`;
 }
 
+function reviewBorderClass(review: CellReview | undefined, stale: boolean | undefined): string {
+    if (review?.state === "verified")
+        return stale ? "border-l-2 border-dashed border-emerald-500" : "border-l-2 border-emerald-500";
+    if (review?.state === "flagged") return "border-l-2 border-red-500";
+    return "border-l-2 border-transparent";
+}
+
+function ReviewQuickActions({
+    review,
+    stale,
+    onReview,
+}: {
+    review?: CellReview;
+    stale?: boolean;
+    onReview?: Props["onReview"];
+}) {
+    const state = review?.state ?? "unreviewed";
+    const commentCount = review?.comment_count ?? 0;
+    return (
+        <div className="absolute right-1 top-1/2 z-10 flex -translate-y-1/2 items-center gap-0.5">
+            {commentCount > 0 && (
+                <span className="flex items-center gap-0.5 text-[10px] text-gray-400" title={`${commentCount} comment${commentCount === 1 ? "" : "s"}`}>
+                    <MessageSquare className="h-3 w-3" aria-hidden />
+                    {commentCount}
+                </span>
+            )}
+            {state === "verified" && (
+                <span className="text-emerald-600" title={stale ? "Verified — the column question has changed since" : "Verified"}>
+                    <Check className="h-3.5 w-3.5" aria-label={stale ? "Verified, stale" : "Verified"} />
+                </span>
+            )}
+            {state === "flagged" && (
+                <span className="text-red-500" title={review?.note ? `Flagged: ${review.note}` : "Flagged"}>
+                    <Flag className="h-3.5 w-3.5" aria-label="Flagged" />
+                </span>
+            )}
+            {onReview && state !== "verified" && (
+                <button
+                    type="button"
+                    aria-label="Verify cell"
+                    title="Verify"
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        onReview("verify");
+                    }}
+                    className="hidden rounded p-0.5 text-gray-400 hover:bg-emerald-50 hover:text-emerald-600 focus-visible:block focus-visible:outline focus-visible:outline-2 group-hover:block"
+                >
+                    <Check className="h-3.5 w-3.5" />
+                </button>
+            )}
+            {onReview && state === "unreviewed" && (
+                <button
+                    type="button"
+                    aria-label="Flag cell"
+                    title="Flag"
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        onReview("flag");
+                    }}
+                    className="hidden rounded p-0.5 text-gray-400 hover:bg-red-50 hover:text-red-500 focus-visible:block focus-visible:outline focus-visible:outline-2 group-hover:block"
+                >
+                    <Flag className="h-3.5 w-3.5" />
+                </button>
+            )}
+        </div>
+    );
+}
+
 export function TabularCell({
     cell,
     column,
     closeSignal,
     onExpand,
+    review,
+    stale,
+    dimmed,
+    onReview,
     onCitationClick,
 }: Props) {
     const [inlineExpanded, setInlineExpanded] = useState(false);
@@ -211,11 +291,13 @@ export function TabularCell({
             document.removeEventListener("mousedown", handleClickOutside);
     }, [inlineExpanded]);
 
-    if (cell.status === "generating") {
+    const manual = review?.manual_content ?? null;
+
+    if (cell.status === "generating" && !manual) {
         return <TabularCellSkeleton />;
     }
 
-    if (cell.status === "error") {
+    if (cell.status === "error" && !manual) {
         return (
             <div className="h-full flex items-center justify-center text-gray-300">
                 <AlertCircle className="h-4 w-4 text-red-300" />
@@ -223,13 +305,12 @@ export function TabularCell({
         );
     }
 
-    if (!cell.content?.summary) {
+    const summary = manual ?? cell.content?.summary;
+    if (!summary) {
         return <div className="h-full" />;
     }
 
-    const { processed, citations, pills } = preprocessCellMarkdown(
-        cell.content.summary,
-    );
+    const { processed, citations, pills } = preprocessCellMarkdown(summary);
 
     const firstLine = processed.split("\n").find((l) => l.trim()) ?? processed;
     const collapsedDisplay = firstLine.replace(/^[-*•]\s+/, "");
@@ -257,20 +338,26 @@ export function TabularCell({
     }
 
     return (
-        <div ref={containerRef} className="relative h-full">
+        <div
+            ref={containerRef}
+            className={`relative h-full ${reviewBorderClass(review, stale)} ${dimmed ? "opacity-30" : ""}`}
+            data-review-state={review?.state ?? "unreviewed"}
+        >
             {/* Normal cell row — always visible, preserves table layout. It
                 fills the row, whose height TRTable sets. */}
             <div
                 className="group relative h-full px-2 flex items-center text-xs text-gray-800 leading-relaxed cursor-pointer hover:bg-gray-50 transition-colors"
                 onClick={() => setInlineExpanded((v) => !v)}
             >
-                {cell.content.flag && (
+                {!manual && cell.content?.flag && (
                     <span
                         className={`absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full ${FLAG_STYLES[cell.content.flag]}`}
                         title={cell.content.flag}
                     />
                 )}
-                <div className="line-clamp-1 w-full min-w-0">
+                <ReviewQuickActions review={review} stale={stale} onReview={onReview} />
+                <div className="line-clamp-1 w-full min-w-0 pr-10">
+                    {manual && <span className="mr-1 text-[10px] font-medium text-gray-500">Edited</span>}
                     <CellMarkdown
                         text={collapsedDisplay}
                         citations={citations}
@@ -287,11 +374,16 @@ export function TabularCell({
             {inlineExpanded && (
                 <TRExpandedCellSurface>
                     <div className="relative p-2 pr-4 text-xs text-gray-800 leading-relaxed">
-                        {cell.content.flag && (
+                        {!manual && cell.content?.flag && (
                             <span
                                 className={`absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full ${FLAG_STYLES[cell.content.flag]}`}
                                 title={cell.content.flag}
                             />
+                        )}
+                        {manual && (
+                            <div className="mb-1 text-[10px] font-medium text-gray-500">
+                                Edited by a reviewer
+                            </div>
                         )}
                         <CellMarkdown
                             text={processed}

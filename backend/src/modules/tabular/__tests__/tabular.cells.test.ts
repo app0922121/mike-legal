@@ -218,6 +218,46 @@ describe("clearTabularReviewCells", () => {
         });
     });
 
+    it("leaves verified cells alone and blanks the rest in id batches", async () => {
+        const fake = makeFakeDb({
+            tables: {
+                tabular_reviews: { data: REVIEW, error: null },
+                tabular_cell_reviews: { data: [{ row_id: "row-1", column_index: 0 }], error: null },
+                tabular_cells: [
+                    {
+                        data: [
+                            { id: "c-1", row_id: "row-1", column_index: 0 },
+                            { id: "c-2", row_id: "row-1", column_index: 1 },
+                            { id: "c-3", row_id: "row-2", column_index: 0 },
+                        ],
+                        error: null,
+                    },
+                    { data: null, error: null },
+                ],
+            },
+            rpc: (fn) =>
+                fn === "begin_tabular_review_generation"
+                    ? started()
+                    : { data: null, error: null },
+        });
+        const result = await clearTabularReviewCells(fake.db, {
+            reviewId: "rev-1",
+            ...WHO,
+            rowIds: ["row-1", "row-2"],
+            log: LOG,
+        });
+        expect(result).toEqual({ ok: true, data: null });
+        expect(callTo(fake.calls, "tabular_cell_reviews")).toMatchObject({
+            filters: { review_id: "rev-1", state: "verified", row_id: ["row-1", "row-2"] },
+        });
+        expect(callTo(fake.calls, "tabular_cells", 1)).toMatchObject({
+            op: "update",
+            payload: { content: null, status: "pending", generation_id: null },
+            filters: { review_id: "rev-1", id: ["c-2", "c-3"] },
+        });
+        expect(fake.rpcCalls.at(-1)?.fn).toBe("finish_tabular_review_generation");
+    });
+
     it("still releases the lease when the blanking write fails", async () => {
         const fake = makeFakeDb({
             tables: {
@@ -305,6 +345,21 @@ describe("regenerateTabularCell", () => {
         await expect(regenerateTabularCell(fake.db, {
             reviewId: "rev-1", ...WHO, rowId: "row-1", columnIndex: 0, log: LOG,
         })).resolves.toEqual({ ok: false, kind: "error", error });
+        expect(fake.rpcCalls).toEqual([]);
+        expect(queryTabularCell).not.toHaveBeenCalled();
+    });
+
+    it("refuses a verified cell before taking a lease", async () => {
+        const fake = makeFakeDb({
+            tables: {
+                tabular_reviews: { data: REVIEW, error: null },
+                tabular_cell_reviews: { data: [{ row_id: "row-1", column_index: 0 }], error: null },
+            },
+        });
+        const result = await regenerateTabularCell(fake.db, {
+            reviewId: "rev-1", ...WHO, rowId: "row-1", columnIndex: 0, log: LOG,
+        });
+        expect(result).toMatchObject({ ok: false, kind: "conflict", code: "cell_verified" });
         expect(fake.rpcCalls).toEqual([]);
         expect(queryTabularCell).not.toHaveBeenCalled();
     });

@@ -32,6 +32,9 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/app/lib/mikeApi", () => ({
     MikeApiError: class MikeApiError extends Error {},
     clearTabularCells: vi.fn(),
+    getCellReviews: vi.fn(async () => []),
+    getCellReviewEvents: vi.fn(async () => []),
+    applyCellReview: vi.fn(async () => ({ changed: [], skipped: [] })),
     deleteTabularReview: vi.fn(),
     getTabularReview: vi.fn(),
     getProject: vi.fn(),

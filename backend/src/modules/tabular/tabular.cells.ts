@@ -22,6 +22,8 @@ import {
     enqueueExtraction,
     removeQueuedExtractionJobs,
 } from "../../lib/queue/extractionQueue";
+import { mutateInBatches } from "../../lib/batchedQuery";
+import { verifiedCellKeys } from "./tabular.cellReviews";
 import { queryTabularCell } from "./tabular.extract";
 import { finalizeCell } from "./tabular.extractRow";
 import { awaitCellTerminal } from "./tabular.generateStream";
@@ -136,16 +138,42 @@ export async function clearTabularReviewCells(
             }
         }
 
-        const { error } = await db
+        // Verified cells are a reviewer's sign-off: clearing a row leaves
+        // them as they are. Only the remaining cells go back to pending.
+        let verified: Set<string>;
+        try {
+            verified = await verifiedCellKeys(db, reviewId, rowIds);
+        } catch (err) {
+            return internalFailure(err);
+        }
+        const cleared = { content: null, status: "pending", generation_id: null };
+        if (verified.size === 0) {
+            const { error } = await db
+                .from("tabular_cells")
+                .update(cleared)
+                .eq("review_id", reviewId)
+                .in("row_id", rowIds);
+            if (error) return internalFailure(error);
+            return { ok: true, data: null };
+        }
+        const { data: cells, error: cellError } = await db
             .from("tabular_cells")
-            .update({
-                content: null,
-                status: "pending",
-                generation_id: null,
-            })
+            .select("id, row_id, column_index")
             .eq("review_id", reviewId)
             .in("row_id", rowIds);
-        if (error) return internalFailure(error);
+        if (cellError) return internalFailure(cellError);
+        const targetIds = ((cells ?? []) as { id: string; row_id: string; column_index: number }[])
+            .filter((c) => !verified.has(`${c.row_id}:${c.column_index}`))
+            .map((c) => c.id);
+        try {
+            // A large review has thousands of cells: one id filter would
+            // overflow the request URL.
+            await mutateInBatches("clear unverified cells", targetIds, (batch) =>
+                db.from("tabular_cells").update(cleared).eq("review_id", reviewId).in("id", batch),
+            );
+        } catch (err) {
+            return internalFailure(err);
+        }
         return { ok: true, data: null };
     } finally {
         const { error } = await db.rpc("finish_tabular_review_generation", {
@@ -211,6 +239,18 @@ export async function regenerateTabularCell(
         }[]
     ).find((c) => c.index === columnIndex);
     if (!column) return failure("validation", "Column not found");
+
+    try {
+        const verified = await verifiedCellKeys(db, reviewId, [rowId]);
+        if (verified.has(`${rowId}:${columnIndex}`))
+            return failure(
+                "conflict",
+                "This cell has been verified. Unverify it before regenerating.",
+                "cell_verified",
+            );
+    } catch (err) {
+        return internalFailure(err);
+    }
 
     const row = await loadReviewRow(db, reviewId, rowId);
     if (!row) return failure("not_found", "Review row not found");

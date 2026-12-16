@@ -56,6 +56,9 @@ vi.mock("@/app/lib/mikeApi", async () => ({
         }
     },
     clearTabularCells: vi.fn(),
+    getCellReviews: vi.fn(async () => []),
+    getCellReviewEvents: vi.fn(async () => []),
+    applyCellReview: vi.fn(async () => ({ changed: [], skipped: [] })),
     deleteTabularReview: vi.fn(),
     getTabularReview: vi.fn(),
     getTabularReviewHistoryStatuses: vi.fn(),

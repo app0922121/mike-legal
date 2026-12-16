@@ -206,6 +206,7 @@ export const CODE_KINDS: Readonly<Record<string, UserErrorKind>> = {
     member_data_action_disabled: "forbidden",
     // Something else changed first
     review_running: "conflict",
+    cell_verified: "conflict",
     review_stale: "conflict",
     memory_revision_conflict: "conflict",
     upload_target_busy: "conflict",

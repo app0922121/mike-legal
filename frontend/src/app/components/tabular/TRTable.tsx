@@ -11,6 +11,8 @@ import {
 } from "react";
 import { Loader2, Plus, Upload } from "lucide-react";
 import type {
+    CellReview,
+    CellReviewAction,
     ColumnConfig,
     Document,
     TabularCell,
@@ -31,6 +33,12 @@ import { TabularReviewSkeuoIcon } from "@/app/components/shared/AppSidebarSkeuoI
 import type { ReviewCellStore } from "./reviewCellStore";
 import { indexReviewCells } from "./reviewCellIndex";
 import { TRFirstColumnCell } from "./TRFirstColumnCell";
+import {
+    cellReviewKey,
+    isReviewStale,
+    matchesReviewFilter,
+    type CellReviewFilter,
+} from "./cellReview";
 import {
     LIQUID_GLASS_SELECTED_CLASS,
     LIQUID_GLASS_GROUP_HOVER_CLASS,
@@ -84,6 +92,14 @@ interface Props {
     onDeleteColumn: (colIndex: number) => void;
     onAddColumn: () => void;
     onAddDocuments: () => void;
+    /** Human review state per `row:column`. */
+    cellReviews?: Map<string, CellReview>;
+    reviewFilter?: CellReviewFilter;
+    /** Present when the viewer may review cells. */
+    onReviewCell?: (
+        cell: TabularCell,
+        action: Extract<CellReviewAction, "verify" | "unverify" | "flag">,
+    ) => void;
 }
 
 export const TRTable = forwardRef<TRTableHandle, Props>(function TRTable(
@@ -110,6 +126,9 @@ export const TRTable = forwardRef<TRTableHandle, Props>(function TRTable(
         onDeleteColumn,
         onAddColumn,
         onAddDocuments,
+        cellReviews,
+        reviewFilter = "all",
+        onReviewCell,
     },
     ref,
 ) {
@@ -433,6 +452,9 @@ export const TRTable = forwardRef<TRTableHandle, Props>(function TRTable(
                                             column={col}
                                             store={cellStore}
                                             closeSignal={scrollCloseSignal}
+                                            review={cellReviews?.get(cellReviewKey(row.id, col.index))}
+                                            reviewFilter={reviewFilter}
+                                            onReviewCell={onReviewCell}
                                             onExpand={onExpand}
                                             onCitationClick={onCitationClick}
                                         />
@@ -449,12 +471,15 @@ export const TRTable = forwardRef<TRTableHandle, Props>(function TRTable(
 });
 
 const noopSubscribe = () => () => {};
-function LiveReviewCell({ cell, rowId, column, store, closeSignal, onExpand, onCitationClick }: {
+function LiveReviewCell({ cell, rowId, column, store, closeSignal, review, reviewFilter, onReviewCell, onExpand, onCitationClick }: {
     cell: TabularCell | undefined;
     rowId: string;
     column: ColumnConfig;
     store?: ReviewCellStore;
     closeSignal: number;
+    review?: CellReview;
+    reviewFilter: CellReviewFilter;
+    onReviewCell?: Props["onReviewCell"];
     onExpand: Props["onExpand"];
     onCitationClick: Props["onCitationClick"];
 }) {
@@ -467,6 +492,10 @@ function LiveReviewCell({ cell, rowId, column, store, closeSignal, onExpand, onC
         cell={current}
         column={column}
         closeSignal={closeSignal}
+        review={review}
+        stale={isReviewStale(review, column)}
+        dimmed={!matchesReviewFilter(reviewFilter, review, column)}
+        onReview={onReviewCell ? (action) => onReviewCell(current, action) : undefined}
         onExpand={() => onExpand(current)}
         onCitationClick={(...args) => onCitationClick(current, ...args)}
     /> : null;

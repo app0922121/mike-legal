@@ -51,6 +51,9 @@ const { tableProps } = vi.hoisted(() => ({
 vi.mock("@/app/lib/mikeApi", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/app/lib/mikeApi")>()),
     clearTabularCells: vi.fn(),
+    getCellReviews: vi.fn(async () => []),
+    getCellReviewEvents: vi.fn(async () => []),
+    applyCellReview: vi.fn(async () => ({ changed: [], skipped: [] })),
     getTabularReview: vi.fn(),
     listProjects: vi.fn(),
     updateTabularReview: vi.fn(),

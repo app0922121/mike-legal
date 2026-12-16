@@ -66,6 +66,9 @@ export type AccessAssignmentRole = OrganizationAccessOverride;
 import type {
     AskInputResponseItem,
     AssistantEvent,
+    CellReview,
+    CellReviewAction,
+    CellReviewEvent,
     Chat,
     ChatDetailOut,
     ActiveAssistantTurn,
@@ -3843,6 +3846,38 @@ export async function regenerateTabularCell(
     });
     notifyTabularReviewsChanged();
     return result;
+}
+
+export async function getCellReviews(reviewId: string): Promise<CellReview[]> {
+    return apiRequest<CellReview[]>("tabular.run", `/tabular-review/${reviewId}/cell-reviews`);
+}
+
+export async function getCellReviewEvents(
+    reviewId: string,
+    rowId: string,
+    columnIndex: number,
+): Promise<CellReviewEvent[]> {
+    const qs = new URLSearchParams({ row_id: rowId, column_index: String(columnIndex) });
+    return apiRequest<CellReviewEvent[]>(
+        "tabular.run",
+        `/tabular-review/${reviewId}/cell-reviews/events?${qs.toString()}`,
+    );
+}
+
+export async function applyCellReview(
+    reviewId: string,
+    payload: {
+        action: CellReviewAction;
+        cells: { row_id: string; column_index: number }[];
+        note?: string;
+        content?: string;
+    },
+): Promise<{ changed: CellReview[]; skipped: { row_id: string; column_index: number }[] }> {
+    return apiRequest("tabular.run", `/tabular-review/${reviewId}/cell-reviews`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+    });
 }
 
 export async function clearTabularCells(

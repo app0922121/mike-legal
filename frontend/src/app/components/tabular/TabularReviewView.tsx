@@ -90,6 +90,10 @@ import { restoreOptimisticallyDeletedRows } from "@/app/lib/optimisticRows";
 import { missingById } from "@/app/lib/idCollections";
 import { TRSidePanel } from "./TRSidePanel";
 import { TRTable } from "./TRTable";
+import { TRReviewProgress } from "./TRReviewProgress";
+import { TRCellReviewSection } from "./TRCellReviewSection";
+import { useCellReviews } from "./useCellReviews";
+import { cellReviewKey, reviewProgress, type CellReviewFilter } from "./cellReview";
 import type { TRTableHandle } from "./TRTable";
 import { TRChatPanel } from "./TRChatPanel";
 import { TabularReviewDetailsModal } from "./TabularReviewDetailsModal";
@@ -459,6 +463,14 @@ export function TRView({ reviewId, projectId }: Props) {
     const reviewRole: ProjectRole | null = roleFromLoaded(review);
     const roleKnown = reviewRole !== null;
     const canEditContent = can(reviewRole, "content.edit");
+    const cellReviews = useCellReviews(reviewId);
+    const [reviewFilter, setReviewFilter] = useState<CellReviewFilter>("all");
+    const reviewProgressCounts = useMemo(
+        () => reviewProgress(cells, columns, cellReviews.reviews),
+        [cells, columns, cellReviews.reviews],
+    );
+    const isCellVerified = (rowId: string, columnIndex: number) =>
+        cellReviews.reviews.get(cellReviewKey(rowId, columnIndex))?.state === "verified";
 
     const refreshGrants = useCallback(async () => {
         try {
@@ -667,6 +679,7 @@ export function TRView({ reviewId, projectId }: Props) {
 
     async function handleRegenerateCell(rowId: string, colIndex: number) {
         if (!requireContent("regenerate cells")) return;
+        if (isCellVerified(rowId, colIndex)) return;
         if (cellMutationsBlocked) {
             setGenerationGuard("running");
             return;
@@ -735,6 +748,10 @@ export function TRView({ reviewId, projectId }: Props) {
                 (err.code === "review_running" || err.code === "review_stale")
             ) {
                 await loadLatestReview();
+                return;
+            }
+            if (err instanceof MikeApiError && err.code === "cell_verified") {
+                await Promise.all([loadLatestReview(), cellReviews.reload()]);
                 return;
             }
             notifyError(err, {
@@ -1442,9 +1459,10 @@ export function TRView({ reviewId, projectId }: Props) {
         const previousById = new Map(previousCells.map(cell => [cell.id, cell]));
         const targetRows = new Set(rowIds);
         const previousSelectedRowIds = selectedRowIds;
+        // Verified cells survive a clear on the server; keep them here too.
         setCells((prev) =>
             prev.map((c) =>
-                targetRows.has(c.row_id)
+                targetRows.has(c.row_id) && !isCellVerified(c.row_id, c.column_index)
                     ? { ...c, content: null, status: "pending" }
                     : c,
             ),
@@ -1838,6 +1856,7 @@ export function TRView({ reviewId, projectId }: Props) {
                                                         columns,
                                                         rows,
                                                         cells: cellStore.values(),
+                                                        cellReviews: cellReviews.reviews,
                                                     }),
                                                 disabled:
                                                     columns.length === 0 ||
@@ -1959,6 +1978,13 @@ export function TRView({ reviewId, projectId }: Props) {
                                         </TabPillButtonUI>
                                     </fieldset>
                                     <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+                                        {cellReviews.loaded && reviewProgressCounts.total > 0 && (
+                                            <TRReviewProgress
+                                                progress={reviewProgressCounts}
+                                                filter={reviewFilter}
+                                                onFilterChange={setReviewFilter}
+                                            />
+                                        )}
                                         <DocumentUploadMenu
                                             toolbar
                                             onSavedFiles={() => {
@@ -2094,6 +2120,16 @@ export function TRView({ reviewId, projectId }: Props) {
                                         });
                                         setExpandedDocumentId(undefined);
                                     }}
+                                    cellReviews={cellReviews.reviews}
+                                    reviewFilter={reviewFilter}
+                                    onReviewCell={
+                                        canEditContent
+                                            ? (cell, action) =>
+                                                  void cellReviews.apply(action, [
+                                                      { row_id: cell.row_id, column_index: cell.column_index },
+                                                  ])
+                                            : undefined
+                                    }
                                     onUpdateColumn={handleUpdateColumn}
                                     onDeleteColumn={handleDeleteColumn}
                                     onAddColumn={openAddColumns}
@@ -2168,8 +2204,31 @@ export function TRView({ reviewId, projectId }: Props) {
                                     setExpandedDocumentId(undefined);
                                 }
                             }}
+                            reviewSection={
+                                <TRCellReviewSection
+                                    key={cellReviewKey(expandedRow.id, expandedCell.column_index)}
+                                    reviewId={reviewId}
+                                    rowId={expandedRow.id}
+                                    column={expandedCol}
+                                    modelAnswer={expandedCell.content?.summary ?? ""}
+                                    review={cellReviews.reviews.get(
+                                        cellReviewKey(expandedRow.id, expandedCell.column_index),
+                                    )}
+                                    onApply={
+                                        canEditContent
+                                            ? (action, extra) =>
+                                                  cellReviews.apply(
+                                                      action,
+                                                      [{ row_id: expandedRow.id, column_index: expandedCell.column_index }],
+                                                      extra,
+                                                  )
+                                            : undefined
+                                    }
+                                />
+                            }
                             onRegenerate={
-                                cellMutationsBlocked
+                                cellMutationsBlocked ||
+                                isCellVerified(expandedRow.id, expandedCell.column_index)
                                     ? undefined
                                     : () =>
                                           handleRegenerateCell(

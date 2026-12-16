@@ -54,6 +54,8 @@ interface Props {
     onClose: () => void;
     onNavigate: (rowId: string, columnIndex: number) => void;
     onRegenerate?: () => Promise<void>;
+    /** Verify / flag / edit controls, rendered above the analysis. */
+    reviewSection?: ReactNode;
     /** If true, open the document panel immediately */
     displayDocument?: boolean;
     /** Show document metadata instead of analysis details. */
@@ -97,6 +99,7 @@ export function TRSidePanel({
     onClose,
     onNavigate,
     onRegenerate,
+    reviewSection,
     displayDocument = false,
     documentOnly = false,
     citationQuote,
@@ -537,6 +540,7 @@ export function TRSidePanel({
                             </>
                         ) : (
                             <>
+                                {reviewSection}
                                 {/* Document field */}
                                 <div className="mb-4">
                                     <div className="mb-3 text-xs font-medium text-gray-900">

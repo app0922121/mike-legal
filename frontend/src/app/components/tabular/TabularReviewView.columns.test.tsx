@@ -21,6 +21,9 @@ vi.mock("@/app/lib/mikeApi", () => ({
     // this file is about is even reached.
     getConfiguredModels: vi.fn(async () => []),
     clearTabularCells: vi.fn(),
+    getCellReviews: vi.fn(async () => []),
+    getCellReviewEvents: vi.fn(async () => []),
+    applyCellReview: vi.fn(async () => ({ changed: [], skipped: [] })),
     deleteTabularReview: vi.fn(),
     getTabularReview: vi.fn(),
     listOrgs: vi.fn(() => new Promise(() => {})),

@@ -729,6 +729,37 @@ export interface TabularCell {
   created_at: string;
 }
 
+/** A reviewer's sign-off on one tabular cell. */
+export type CellReviewState = "unreviewed" | "verified" | "flagged";
+export type CellReviewAction = "verify" | "unverify" | "flag" | "edit" | "comment";
+
+export interface CellReview {
+  row_id: string;
+  column_index: number;
+  state: CellReviewState;
+  /** A reviewer's own answer, shown in place of the model's. */
+  manual_content: string | null;
+  /** Why the cell was flagged. */
+  note: string | null;
+  /** The column prompt the cell was verified against. */
+  prompt_snapshot: string | null;
+  updated_by: string | null;
+  updated_at: string;
+  comment_count: number;
+}
+
+export interface CellReviewEvent {
+  id: string;
+  action: CellReviewAction;
+  from_state: string | null;
+  to_state: string | null;
+  note: string | null;
+  content: string | null;
+  actor_id: string | null;
+  actor_name: string | null;
+  created_at: string;
+}
+
 export interface TabularReviewRow {
   id: string;
   review_id: string;

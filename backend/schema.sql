@@ -3203,6 +3203,49 @@ create index if not exists idx_tabular_cells_review
 create index if not exists idx_tabular_cells_review_row
   on public.tabular_cells(review_id, row_id, column_index);
 
+create table if not exists public.tabular_cell_reviews (
+  id uuid primary key default gen_random_uuid(),
+  review_id uuid not null references public.tabular_reviews(id) on delete cascade,
+  row_id uuid not null references public.tabular_review_rows(id) on delete cascade,
+  column_index integer not null,
+  state text not null default 'unreviewed'
+    check (state in ('unreviewed', 'verified', 'flagged')),
+  manual_content text,
+  note text,
+  prompt_snapshot text,
+  updated_by uuid references auth.users(id) on delete set null,
+  updated_at timestamptz not null default now(),
+  unique (review_id, row_id, column_index)
+);
+
+create index if not exists tabular_cell_reviews_row_idx
+  on public.tabular_cell_reviews(row_id);
+
+create table if not exists public.tabular_cell_review_events (
+  id uuid primary key default gen_random_uuid(),
+  review_id uuid not null references public.tabular_reviews(id) on delete cascade,
+  row_id uuid not null references public.tabular_review_rows(id) on delete cascade,
+  column_index integer not null,
+  action text not null
+    check (action in ('verify', 'unverify', 'flag', 'edit', 'comment')),
+  from_state text,
+  to_state text,
+  note text,
+  content text,
+  actor_id uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists tabular_cell_review_events_cell_idx
+  on public.tabular_cell_review_events(review_id, row_id, column_index, created_at);
+create index if not exists tabular_cell_review_events_row_idx
+  on public.tabular_cell_review_events(row_id);
+
+alter table public.tabular_cell_reviews enable row level security;
+alter table public.tabular_cell_review_events enable row level security;
+revoke all on public.tabular_cell_reviews from anon, authenticated;
+revoke all on public.tabular_cell_review_events from anon, authenticated;
+
 drop function if exists public.get_tabular_reviews_overview(text, text, text, text, integer, integer, text, text, text);
 -- Small, authorized status snapshots for sidebar rows, without document content.
 create or replace function public.get_tabular_review_history_status(
@@ -12831,5 +12874,6 @@ insert into public.schema_migrations (filename) values
   ('20261210_01_api_key_usage_batches.sql'),
   ('20261210_02_rename_workflows_to_skills.sql'),
   ('20261214_04_skill_creator_authorship.sql'),
-  ('20261215_03_enable_rls_backend_only_tables.sql')
+  ('20261215_03_enable_rls_backend_only_tables.sql'),
+  ('20261216_01_tabular_cell_reviews.sql')
 on conflict (filename) do nothing;

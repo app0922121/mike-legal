@@ -2,13 +2,15 @@
 
 import ExcelJS from "exceljs";
 import type {
+    CellReview,
     ColumnConfig,
     TabularCell,
     TabularReviewRow,
 } from "../shared/types";
 import { preprocessCitations } from "./citation-utils";
 
-function formatCellForExport(cell: TabularCell | undefined): string {
+function formatCellForExport(cell: TabularCell | undefined, review?: CellReview): string {
+    if (review?.manual_content) return review.manual_content.trim();
     if (!cell) return "";
     if (cell.status === "pending" || cell.status === "generating") return "";
     if (cell.status === "error") return "Error";
@@ -20,6 +22,15 @@ function formatCellForExport(cell: TabularCell | undefined): string {
         .replace(/\[\[([^\]]+)\]\]/g, "$1")
         .replace(/[ \t]+/g, " ")
         .trim();
+}
+
+function formatReviewForExport(review: CellReview | undefined, column: ColumnConfig): string {
+    if (!review || review.state === "unreviewed") return "";
+    if (review.state === "flagged") return review.note ? `Flagged: ${review.note}` : "Flagged";
+    const parts = ["Verified"];
+    if (review.manual_content) parts.push("edited");
+    if (review.prompt_snapshot !== null && review.prompt_snapshot !== (column.prompt ?? "")) parts.push("question changed since");
+    return parts.join(", ");
 }
 
 function sanitizeFilename(name: string): string {
@@ -37,8 +48,11 @@ export async function exportTabularReviewToExcel(params: {
     columns: ColumnConfig[];
     rows: TabularReviewRow[];
     cells: TabularCell[];
+    /** Human review state per `row:column`; adds a status column after each answer column. */
+    cellReviews?: Map<string, CellReview>;
 }) {
-    const { reviewTitle, columns, rows, cells } = params;
+    const { reviewTitle, columns, rows, cells, cellReviews } = params;
+    const withReview = !!cellReviews && cellReviews.size > 0;
 
     const sortedCols = [...columns].sort((a, b) => a.index - b.index);
     const cellMap = new Map<string, TabularCell>();
@@ -51,7 +65,14 @@ export async function exportTabularReviewToExcel(params: {
 
     ws.columns = [
         { header: "Folder / document", width: 40 },
-        ...sortedCols.map((c) => ({ header: c.name, width: 40 })),
+        ...sortedCols.flatMap((c) =>
+            withReview
+                ? [
+                      { header: c.name, width: 40 },
+                      { header: `${c.name} (review)`, width: 18 },
+                  ]
+                : [{ header: c.name, width: 40 }],
+        ),
     ];
 
     const headerRow = ws.getRow(1);
@@ -66,11 +87,10 @@ export async function exportTabularReviewToExcel(params: {
     for (const reviewRow of rows) {
         const row: string[] = [reviewRow.label];
         for (const col of sortedCols) {
-            row.push(
-                formatCellForExport(
-                    cellMap.get(`${reviewRow.id}:${col.index}`),
-                ),
-            );
+            const key = `${reviewRow.id}:${col.index}`;
+            const review = cellReviews?.get(key);
+            row.push(formatCellForExport(cellMap.get(key), review));
+            if (withReview) row.push(formatReviewForExport(review, col));
         }
         const excelRow = ws.addRow(row);
         excelRow.alignment = { vertical: "top", wrapText: true };

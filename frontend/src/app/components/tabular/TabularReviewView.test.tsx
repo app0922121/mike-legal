@@ -7,6 +7,7 @@ import { ToastViewportUI, clearToasts } from "@mike/ui";
 
 vi.mock("@/app/lib/mikeApi", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/app/lib/mikeApi")>()),
+    getCellReviews: vi.fn(async () => []),
     getTabularReview: vi.fn(),
     listProjects: vi.fn(),
 }));

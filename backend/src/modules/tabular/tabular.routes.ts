@@ -101,6 +101,11 @@ import {
     updateTabularReviewChat,
 } from "./tabular.chats";
 import { draftColumnPrompt } from "./tabular.prompt";
+import {
+    applyCellReviewAction,
+    listCellReviewEvents,
+    listCellReviews,
+} from "./tabular.cellReviews";
 // The memory fence spans the chat stream itself: it opens before the first
 // frame and has to be released (or handed to the curator) after the last one,
 // so it is wired here alongside the stream it guards rather than inside a
@@ -311,6 +316,56 @@ tabularRouter.get("/:reviewId", requireAuth, asyncRoute(async (req, res) => {
         active_generation:
             run && !run.finished ? { id: run.id, seq: run.seq } : null,
     });
+}));
+
+// GET /tabular-review/:reviewId/cell-reviews
+// The human review state of every reviewed cell (verified / flagged, a
+// reviewer's own answer, comment counts).
+tabularRouter.get("/:reviewId/cell-reviews", requireAuth, asyncRoute(async (req, res) => {
+    const result = await listCellReviews(createServerSupabase(), {
+        reviewId: req.params.reviewId,
+        userId: res.locals.userId as string,
+        userEmail: res.locals.userEmail as string | undefined,
+    });
+    if (!result.ok) return void sendTabularFailure(res, result);
+    res.json(result.data);
+}));
+
+// GET /tabular-review/:reviewId/cell-reviews/events?row_id=&column_index=
+// The append-only review log of one cell.
+tabularRouter.get("/:reviewId/cell-reviews/events", requireAuth, asyncRoute(async (req, res) => {
+    const rowId = typeof req.query.row_id === "string" ? req.query.row_id : "";
+    const columnIndex = Number(req.query.column_index);
+    if (!rowId || !Number.isInteger(columnIndex))
+        return void res.status(400).json({ detail: "row_id and column_index are required" });
+    const result = await listCellReviewEvents(
+        createServerSupabase(),
+        {
+            reviewId: req.params.reviewId,
+            userId: res.locals.userId as string,
+            userEmail: res.locals.userEmail as string | undefined,
+        },
+        { row_id: rowId, column_index: columnIndex },
+    );
+    if (!result.ok) return void sendTabularFailure(res, result);
+    res.json(result.data);
+}));
+
+// POST /tabular-review/:reviewId/cell-reviews
+// { action: verify|unverify|flag|edit|comment, cells: [{row_id, column_index}], note?, content? }
+tabularRouter.post("/:reviewId/cell-reviews", requireAuth, asyncRoute(async (req, res) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const result = await applyCellReviewAction(
+        createServerSupabase(),
+        {
+            reviewId: req.params.reviewId,
+            userId: res.locals.userId as string,
+            userEmail: res.locals.userEmail as string | undefined,
+        },
+        { action: body.action, cells: body.cells, note: body.note, content: body.content },
+    );
+    if (!result.ok) return void sendTabularFailure(res, result);
+    res.json(result.data);
 }));
 
 // GET /tabular-review/:reviewId/people
