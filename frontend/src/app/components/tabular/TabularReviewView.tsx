@@ -482,8 +482,11 @@ export function TRView({ reviewId, projectId }: Props) {
         [project?.documents, documents, rows],
     );
     const coverage = useMemo(
-        () => runCoverage(rows, cells, columns),
-        [rows, cells, columns],
+        () =>
+            runCoverage(rows, cells, columns, (rowId, columnIndex) =>
+                cellReviews.reviews.get(cellReviewKey(rowId, columnIndex))?.state === "verified",
+            ),
+        [rows, cells, columns, cellReviews.reviews],
     );
     const isCellVerified = (rowId: string, columnIndex: number) =>
         cellReviews.reviews.get(cellReviewKey(rowId, columnIndex))?.state === "verified";

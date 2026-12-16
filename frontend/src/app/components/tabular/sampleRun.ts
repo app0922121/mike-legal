@@ -9,9 +9,9 @@ export const MAX_SAMPLE_ROWS = 50;
 type Row = { id: string };
 
 export type RunCoverage = {
-    /** Rows with at least one finished cell. */
+    /** Rows with a finished cell a run produced (or every cell finished). */
     startedRowIds: string[];
-    /** Rows with no finished cell at all. */
+    /** Rows still waiting for a run: no finished cell besides kept ones. */
     untouchedRowIds: string[];
     /** Columns that are not finished on every row. */
     unfinishedColumns: ColumnConfig[];
@@ -29,10 +29,15 @@ export function defaultSampleSize(rowCount: number): number {
     return rowCount <= 10 ? 3 : 10;
 }
 
+/**
+ * `isKept` marks cells a run never replaces (verified answers). A row whose
+ * only finished cells are kept ones has not been run, so it is not a sample.
+ */
 export function runCoverage(
     rows: readonly Row[],
     cells: readonly TabularCell[],
     columns: readonly ColumnConfig[],
+    isKept: (rowId: string, columnIndex: number) => boolean = () => false,
 ): RunCoverage {
     const indexed = indexReviewCells(cells);
     const startedRowIds: string[] = [];
@@ -41,11 +46,17 @@ export function runCoverage(
     for (const row of rows) {
         const rowCells = indexed.get(row.id);
         let doneCount = 0;
+        let runCount = 0;
         for (const column of columns) {
-            if (isDone(rowCells?.get(column.index))) doneCount += 1;
-            else unfinished.add(column.index);
+            if (!isDone(rowCells?.get(column.index))) {
+                unfinished.add(column.index);
+                continue;
+            }
+            doneCount += 1;
+            if (!isKept(row.id, column.index)) runCount += 1;
         }
-        (doneCount > 0 ? startedRowIds : untouchedRowIds).push(row.id);
+        const started = runCount > 0 || doneCount === columns.length;
+        (started ? startedRowIds : untouchedRowIds).push(row.id);
     }
     return {
         startedRowIds,

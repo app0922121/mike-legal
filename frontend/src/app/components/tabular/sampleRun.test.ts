@@ -58,4 +58,14 @@ describe("sample runs", () => {
         expect(coverage.unfinishedColumns).toEqual([]);
         expect(sampleAwaitingFullRun(coverage)).toBe(false);
     });
+
+    it("does not treat rows that only kept their verified answers as a sample", () => {
+        const cells = [cell("r0", 0), cell("r1", 0), cell("r2", 0), cell("r2", 1)];
+        const kept = (rowId: string, columnIndex: number) => columnIndex === 0 && rowId !== "r2";
+        const coverage = runCoverage(rows, cells, columns, kept);
+        expect(coverage.startedRowIds).toEqual(["r2"]);
+        const allKept = runCoverage(rows.slice(0, 2), cells, columns, () => true);
+        expect(allKept.startedRowIds).toEqual([]);
+        expect(sampleAwaitingFullRun(allKept)).toBe(false);
+    });
 });

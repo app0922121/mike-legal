@@ -253,42 +253,56 @@ export async function validateSelectedModel(
 // Cell content parsing
 // ---------------------------------------------------------------------------
 
-export function parseCellContent(
-    raw: unknown,
-): { summary: string; flag?: string; reasoning?: string } | null {
+type ParsedCellContent = {
+    summary: string;
+    flag?: string;
+    reasoning?: string;
+    confidence?: "high" | "medium" | "low";
+    confidence_reason?: string;
+    warnings?: { kind: "low_confidence" | "quote_not_found"; detail: string }[];
+};
+
+const FLAGS = ["green", "grey", "yellow", "red"] as const;
+const CONFIDENCE = ["high", "medium", "low"] as const;
+const WARNING_KINDS = ["low_confidence", "quote_not_found"] as const;
+
+/** The confidence and warnings stored with an answer (see tabular.confidence). */
+function qualityFields(c: Record<string, unknown>): Partial<ParsedCellContent> {
+    const out: Partial<ParsedCellContent> = {};
+    const level = CONFIDENCE.find((l) => l === c.confidence);
+    if (level) out.confidence = level;
+    if (typeof c.confidence_reason === "string" && c.confidence_reason)
+        out.confidence_reason = c.confidence_reason;
+    if (Array.isArray(c.warnings)) {
+        const warnings = c.warnings.flatMap((w) => {
+            const kind = WARNING_KINDS.find((k) => k === (w as { kind?: unknown })?.kind);
+            const detail = (w as { detail?: unknown })?.detail;
+            return kind && typeof detail === "string" ? [{ kind, detail }] : [];
+        });
+        if (warnings.length) out.warnings = warnings;
+    }
+    return out;
+}
+
+export function parseCellContent(raw: unknown): ParsedCellContent | null {
     if (!raw) return null;
     if (typeof raw === "object" && raw !== null && "summary" in raw) {
-        const c = raw as {
-            summary?: unknown;
-            flag?: unknown;
-            reasoning?: unknown;
-        };
+        const c = raw as Record<string, unknown>;
         return {
             summary: String(c.summary ?? ""),
-            flag: (["green", "grey", "yellow", "red"] as const).includes(
-                c.flag as "green",
-            )
-                ? (c.flag as string)
-                : undefined,
+            flag: FLAGS.includes(c.flag as "green") ? (c.flag as string) : undefined,
             reasoning: typeof c.reasoning === "string" ? c.reasoning : "",
+            ...qualityFields(c),
         };
     }
     if (typeof raw === "string") {
         try {
-            const p = JSON.parse(raw) as {
-                summary?: unknown;
-                value?: unknown;
-                flag?: unknown;
-                reasoning?: unknown;
-            };
+            const p = JSON.parse(raw) as Record<string, unknown>;
             return {
                 summary: String(p.summary ?? p.value ?? "").trim(),
-                flag: (["green", "grey", "yellow", "red"] as const).includes(
-                    p.flag as "green",
-                )
-                    ? (p.flag as string)
-                    : undefined,
+                flag: FLAGS.includes(p.flag as "green") ? (p.flag as string) : undefined,
                 reasoning: typeof p.reasoning === "string" ? p.reasoning : "",
+                ...qualityFields(p),
             };
         } catch {
             return { summary: raw, flag: "grey", reasoning: "" };

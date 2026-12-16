@@ -66,3 +66,18 @@ describe("parseConfidence", () => {
         expect(parseConfidence({ confidence: "sure" })).toEqual({});
     });
 });
+
+describe("parseCellContent keeps the quality fields", () => {
+    it("passes confidence and well-formed warnings through", async () => {
+        const { parseCellContent } = await import("./tabular.shared");
+        const raw = JSON.stringify({
+            summary: "x", flag: "red", reasoning: "", confidence: "low", confidence_reason: "r",
+            warnings: [{ kind: "low_confidence", detail: "r" }, { kind: "other", detail: "y" }, "junk"],
+        });
+        expect(parseCellContent(raw)).toEqual({
+            summary: "x", flag: "red", reasoning: "", confidence: "low", confidence_reason: "r",
+            warnings: [{ kind: "low_confidence", detail: "r" }],
+        });
+        expect(parseCellContent({ summary: "y", confidence: "sure" })).toEqual({ summary: "y", flag: undefined, reasoning: "" });
+    });
+});
